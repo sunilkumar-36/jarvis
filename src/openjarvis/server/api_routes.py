@@ -7,7 +7,7 @@ import json
 import logging
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
@@ -778,15 +778,83 @@ async def transcribe_speech(request: Request):
     }
 
 
-@speech_router.get("/health")
-async def speech_health(request: Request):
-    """Check if a speech backend is available."""
-    backend = getattr(request.app.state, "speech_backend", None)
+class SynthesizeSpeechRequest(BaseModel):
+    text: str
+    voice_id: str = ""
+    persona: str = "jarvis"
+    speed: Optional[float] = None
+    output_format: str = "mp3"
+
+
+@speech_router.post("/synthesize")
+async def synthesize_speech(req: SynthesizeSpeechRequest, request: Request):
+    """Synthesize AI voice audio from text using the configured TTS backend."""
+    backend = getattr(request.app.state, "tts_backend", None)
     if backend is None:
-        return {"available": False, "reason": "No speech backend configured"}
+        raise HTTPException(status_code=501, detail="AI voice (TTS) backend not configured")
+
+    if not req.text or not req.text.strip():
+        raise HTTPException(status_code=400, detail="Field 'text' must not be empty")
+
+    from openjarvis.speech.voice import JarvisVoiceService
+
+    service = JarvisVoiceService(backend)
+    try:
+        result = service.speak(
+            req.text,
+            persona=req.persona,
+            voice_id=req.voice_id,
+            speed=req.speed,
+            output_format=req.output_format,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    media_type = "audio/wav" if result.format.lower() == "wav" else "audio/mpeg"
+    return Response(
+        content=result.audio,
+        media_type=media_type,
+        headers={
+            "X-Jarvis-Voice": result.voice_id,
+            "X-Jarvis-Backend": getattr(backend, "backend_id", "unknown"),
+        },
+    )
+
+
+@speech_router.get("/voices")
+async def list_voices(request: Request):
+    """List available AI voice personas and backend voices."""
+    backend = getattr(request.app.state, "tts_backend", None)
+    if backend is None:
+        return {"available": False, "backend": None, "voices": [], "personas": []}
+
+    from openjarvis.speech.voice import JarvisVoiceService
+
+    service = JarvisVoiceService(backend)
     return {
         "available": backend.health(),
         "backend": backend.backend_id,
+        "voices": backend.available_voices(),
+        "personas": service.list_personas(),
+    }
+
+
+@speech_router.get("/health")
+async def speech_health(request: Request):
+    """Check if speech (STT) and AI voice (TTS) backends are available."""
+    backend = getattr(request.app.state, "speech_backend", None)
+    tts_backend = getattr(request.app.state, "tts_backend", None)
+    tts_info = (
+        {"available": tts_backend.health(), "backend": tts_backend.backend_id}
+        if tts_backend is not None
+        else {"available": False, "reason": "No TTS backend configured"}
+    )
+    if backend is None:
+        return {"available": False, "reason": "No speech backend configured", "tts": tts_info}
+    return {
+        "available": backend.health(),
+        "backend": backend.backend_id,
+        "tts": tts_info,
     }
 
 

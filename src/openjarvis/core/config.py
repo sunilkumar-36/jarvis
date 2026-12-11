@@ -1387,13 +1387,17 @@ class OperatorsConfig:
 
 @dataclass(slots=True)
 class SpeechConfig:
-    """Speech-to-text settings."""
+    """Speech-to-text and AI voice synthesis settings."""
 
     backend: str = "auto"  # "auto", "faster-whisper", "openai", "deepgram"
     model: str = "base"  # Whisper model size: tiny, base, small, medium, large-v3
     language: str = ""  # Empty = auto-detect
     device: str = "auto"  # "auto", "cpu", "cuda"
     compute_type: str = "float16"  # "float16", "int8", "float32"
+    tts_backend: str = "auto"  # "auto", "kokoro", "openai_tts", "cartesia", "system"
+    voice_persona: str = "jarvis"  # "jarvis", "aria", "atlas"
+    voice_id: str = ""  # Explicit override voice ID
+    voice_speed: float = 1.0
 
 
 @dataclass(slots=True)

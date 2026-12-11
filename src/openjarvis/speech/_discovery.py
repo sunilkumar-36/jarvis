@@ -8,12 +8,20 @@ from typing import TYPE_CHECKING, Optional
 if TYPE_CHECKING:
     from openjarvis.core.config import JarvisConfig
     from openjarvis.speech._stubs import SpeechBackend
+    from openjarvis.speech.tts import TTSBackend
 
 # Priority order: local first, then cloud
 DISCOVERY_ORDER = [
     "faster-whisper",
     "openai",
     "deepgram",
+]
+
+TTS_DISCOVERY_ORDER = [
+    "kokoro",
+    "openai_tts",
+    "cartesia",
+    "system",
 ]
 
 
@@ -69,6 +77,44 @@ def get_speech_backend(config: "JarvisConfig") -> Optional["SpeechBackend"]:
     # Auto-discovery: try each in priority order
     for key in DISCOVERY_ORDER:
         backend = _create_backend(key, config)
+        if backend is not None:
+            return backend
+
+    return None
+
+
+def _create_tts_backend(
+    key: str,
+    config: "JarvisConfig",
+) -> Optional["TTSBackend"]:
+    """Try to instantiate a TTS backend by registry key."""
+    from openjarvis.core.registry import TTSRegistry
+
+    if not TTSRegistry.contains(key):
+        return None
+
+    try:
+        backend_cls = TTSRegistry.get(key)
+        backend = backend_cls()
+        return backend if backend.health() else None
+    except Exception:
+        return None
+
+
+def get_tts_backend(config: "JarvisConfig") -> Optional["TTSBackend"]:
+    """Resolve the text-to-speech backend from config.
+
+    If ``config.speech.tts_backend`` is ``"auto"``, tries local-first backends
+    in ``TTS_DISCOVERY_ORDER`` and returns the first healthy one.
+    """
+    import openjarvis.speech  # noqa: F401
+
+    backend_key = getattr(config.speech, "tts_backend", "auto") or "auto"
+    if backend_key != "auto":
+        return _create_tts_backend(backend_key, config)
+
+    for key in TTS_DISCOVERY_ORDER:
+        backend = _create_tts_backend(key, config)
         if backend is not None:
             return backend
 
